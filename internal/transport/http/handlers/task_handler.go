@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/gorilla/mux"
 
@@ -31,6 +32,8 @@ func (h *TaskHandler) Create(w http.ResponseWriter, r *http.Request) {
 		Title:       req.Title,
 		Description: req.Description,
 		Status:      req.Status,
+		Recurrence:  toRecurrenceInput(req.Recurrence),
+		IsTemplate:  req.IsTemplate,
 	})
 	if err != nil {
 		writeUsecaseError(w, err)
@@ -73,6 +76,8 @@ func (h *TaskHandler) Update(w http.ResponseWriter, r *http.Request) {
 		Title:       req.Title,
 		Description: req.Description,
 		Status:      req.Status,
+		Recurrence:  toRecurrenceInput(req.Recurrence),
+		IsTemplate:  req.IsTemplate,
 	})
 	if err != nil {
 		writeUsecaseError(w, err)
@@ -107,6 +112,55 @@ func (h *TaskHandler) List(w http.ResponseWriter, r *http.Request) {
 	response := make([]taskDTO, 0, len(tasks))
 	for i := range tasks {
 		response = append(response, newTaskDTO(&tasks[i]))
+	}
+
+	writeJSON(w, http.StatusOK, response)
+}
+
+func (h *TaskHandler) ListTemplates(w http.ResponseWriter, r *http.Request) {
+	templates, err := h.usecase.ListTemplates(r.Context())
+	if err != nil {
+		writeUsecaseError(w, err)
+		return
+	}
+
+	response := make([]taskDTO, 0, len(templates))
+	for i := range templates {
+		response = append(response, newTaskDTO(&templates[i]))
+	}
+
+	writeJSON(w, http.StatusOK, response)
+}
+
+func (h *TaskHandler) GenerateTasks(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	startDateStr := query.Get("start_date")
+	endDateStr := query.Get("end_date")
+
+	if startDateStr == "" || endDateStr == "" {
+		writeError(w, http.StatusBadRequest, errors.New("start_date and end_date query parameters are required"))
+		return
+	}
+
+	if _, err := time.Parse("2006-01-02", startDateStr); err != nil {
+		writeError(w, http.StatusBadRequest, errors.New("invalid start_date format (expected YYYY-MM-DD)"))
+		return
+	}
+
+	if _, err := time.Parse("2006-01-02", endDateStr); err != nil {
+		writeError(w, http.StatusBadRequest, errors.New("invalid end_date format (expected YYYY-MM-DD)"))
+		return
+	}
+
+	tasks, err := h.usecase.GenerateTasks(r.Context(), startDateStr, endDateStr)
+	if err != nil {
+		writeUsecaseError(w, err)
+		return
+	}
+
+	response := make([]generatedTaskDTO, 0, len(tasks))
+	for i := range tasks {
+		response = append(response, newGeneratedTaskDTO(&tasks[i]))
 	}
 
 	writeJSON(w, http.StatusOK, response)
